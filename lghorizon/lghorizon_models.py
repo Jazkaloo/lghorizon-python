@@ -926,6 +926,41 @@ class LGHorizonAuth:
                 f"Unable to call {request_url}. Error:{str(ex)}"
             ) from ex
 
+    async def send(
+        self, method: str, host: str, path: str, payload: Any = None
+    ) -> Any:
+        """Send a change and return the decoded answer, None when it is empty.
+
+        Unlike a request this is not repeated after a failure, because the change
+        may have been made already. Only an expired token is renewed.
+        """
+        url = f"{host}{path}"
+        if self.is_token_expiring():
+            await self.fetch_access_token()
+        for attempt in range(2):
+            token_generation = self._token_generation
+            try:
+                response = await self.websession.request(
+                    method, url, json=payload, timeout=REQUEST_TIMEOUT
+                )
+                body = await response.text()
+            except (ClientError, TimeoutError) as ex:
+                raise LGHorizonApiConnectionError(
+                    f"Unable to {method} {url}. Error:{ex}"
+                ) from ex
+            if response.status != 401 or attempt:
+                break
+            if token_generation == self._token_generation:
+                await self.fetch_access_token()
+        if response.status >= 400:
+            raise LGHorizonApiConnectionError(
+                f"The provider refused the change (HTTP {response.status}): {body[:200]}"
+            )
+        try:
+            return json.loads(body)
+        except ValueError:
+            return None
+
     async def get_mqtt_token(self) -> Any:
         """Get the MQTT token."""
         _LOGGER.debug("Fetching MQTT token")

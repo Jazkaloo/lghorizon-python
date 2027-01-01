@@ -36,6 +36,9 @@ from .lghorizon_device_state_processor import LGHorizonDeviceStateProcessor
 
 _LOGGER = logging.getLogger(__name__)
 
+# How long a recording is kept when the customer data does not tell
+DEFAULT_RETENTION_DAYS = 365
+
 
 def _is_not_found(error: LGHorizonApiConnectionError) -> bool:
     """Return whether the connection error was caused by an HTTP 404."""
@@ -430,6 +433,58 @@ class LGHorizonApi:
         )
         recordings = await self._recording_factory.create_episodes(episodes_json)
         return recordings
+
+    @property
+    def _retention_days(self) -> int:
+        """Return how many days a recording is kept."""
+        return self._customer.recording_retention_period or DEFAULT_RETENTION_DAYS
+
+    def _customer_recordings_path(self, path: str) -> str:
+        """Return a path of the recording service for this customer."""
+        return f"/customers/{self.auth.household_id}/{path}"
+
+    async def plan_recording(self, event_id: str) -> Any:
+        """Record one programme from the guide in the cloud."""
+        return await self.auth.send(
+            "POST",
+            self._service_config.get_service_url("recordingService"),
+            self._customer_recordings_path("bookings/single"),
+            {"eventId": event_id, "retentionLimit": self._retention_days},
+        )
+
+    async def plan_series_recording(self, event_id: str, channel_id: str) -> Any:
+        """Record the series of a programme on this channel in the cloud."""
+        return await self.auth.send(
+            "POST",
+            self._service_config.get_service_url("recordingService"),
+            self._customer_recordings_path("bookings/show"),
+            {
+                "eventId": event_id,
+                "channelId": channel_id,
+                "retentionLimit": self._retention_days,
+            },
+        )
+
+    async def cancel_planned_recording(self, event_id: str) -> Any:
+        """Cancel one planned recording. This cannot delete what was recorded."""
+        return await self.auth.send(
+            "DELETE",
+            self._service_config.get_service_url("recordingService"),
+            self._customer_recordings_path(f"bookings/single/{event_id}"),
+        )
+
+    async def get_planned_recordings(self) -> LGHorizonRecordingList:
+        """Retrieve the planned recordings; a series is one item."""
+        if not self._entitlements.has_recording:
+            return LGHorizonRecordingList([])
+        lang = self._customer.get_profile_lang(self._profile_id)
+        planned_json = await self.auth.request(
+            self._service_config.get_service_url("recordingService"),
+            self._customer_recordings_path(
+                f"bookings?isAdult=false&offset=0&limit=100&language={lang}"
+            ),
+        )
+        return await self._recording_factory.create_recordings(planned_json)
 
     async def get_recording_quota(self) -> LGHorizonRecordingQuota:
         """Refresh recording quota."""
