@@ -73,6 +73,7 @@ class LGHorizonApi:
         self._mqtt_client = None
         self._token_refresh_task = None
         self._initialized = False
+        self._was_connected = False
 
     async def initialize(self) -> None:
         """Initialize the API client."""
@@ -323,8 +324,11 @@ class LGHorizonApi:
         await self._mqtt_client.subscribe(
             self.auth.household_id + "/recordingStatus/lastUserAction"
         )
-        for device in self._devices.values():
-            await device.refresh()
+        # At the first connection every device requests its own state
+        if self._was_connected:
+            for device in self._devices.values():
+                await device.refresh()
+        self._was_connected = True
 
     @staticmethod
     def _is_local_capacity_message(message: dict, topic: str) -> bool:
