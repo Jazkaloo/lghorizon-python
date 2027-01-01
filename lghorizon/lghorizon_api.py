@@ -323,6 +323,8 @@ class LGHorizonApi:
         await self._mqtt_client.subscribe(
             self.auth.household_id + "/recordingStatus/lastUserAction"
         )
+        for device in self._devices.values():
+            await device.refresh()
 
     async def _on_mqtt_message(self, mqtt_message: dict, mqtt_topic: str):
         """MQTT message callback."""

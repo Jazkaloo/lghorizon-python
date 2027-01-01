@@ -170,9 +170,17 @@ class LGHorizonDevice:
                              as an argument.
         """
         self._change_callback = change_callback
-        await self.register_mqtt()  # type: ignore [assignment] # Callback can be None
-        # Always request current state from the box so we get an initial
-        # UI status even when the box is already ONLINE_RUNNING at startup.
+        await self.refresh()
+
+    async def refresh(self) -> None:
+        """Announce this client and request the current state from the box.
+
+        Needed at startup, because the box may already be ONLINE_RUNNING, and
+        after a reconnect, because messages sent in the meantime are lost.
+        """
+        if self._change_callback is None:
+            return
+        await self.register_mqtt()
         await self._request_settop_box_state()
         await self._request_settop_box_local_recording_capacity()
 
