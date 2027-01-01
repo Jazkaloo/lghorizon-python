@@ -6,7 +6,7 @@ from typing import Any, Callable, Coroutine
 import paho.mqtt.client as mqtt
 
 from .helpers import make_id
-from .lghorizon_models import LGHorizonAuth
+from .lghorizon_models import LGHorizonAuth, _redact_sensitive
 
 _logger = logging.getLogger(__name__)
 
@@ -20,8 +20,16 @@ _AUTH_FAILURE_CODES = (4, 5, 134, 135)
 
 
 def _payload_for_log(payload: bytes) -> str:
-    """Return an incoming payload as text, shortened for the debug log."""
+    """Return an incoming payload without secrets, shortened for the debug log."""
     text = payload.decode("utf-8", errors="replace")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        pass
+    else:
+        redacted = _redact_sensitive(data)
+        if redacted != data:
+            text = json.dumps(redacted)
     if len(text) > MAX_LOGGED_PAYLOAD:
         return f"{text[:MAX_LOGGED_PAYLOAD]}... ({len(text)} characters)"
     return text

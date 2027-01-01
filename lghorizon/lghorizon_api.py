@@ -10,7 +10,7 @@ from aiohttp import ClientResponseError
 from .exceptions import LGHorizonApiConnectionError, LGHorizonApiError
 from .lghorizon_device import LGHorizonDevice
 from .lghorizon_models import LGHorizonChannel
-from .lghorizon_models import LGHorizonAuth
+from .lghorizon_models import LGHorizonAuth, _redact_sensitive
 from .lghorizon_models import LGHorizonCustomer
 from .lghorizon_mqtt_client import LGHorizonMqttClient
 from .lghorizon_models import LGHorizonServicesConfig
@@ -209,7 +209,7 @@ class LGHorizonApi:
         self._devices = {}
         channels = await self.get_profile_channels(self._profile_id)
         for raw_box in self._customer.assigned_devices:
-            _LOGGER.debug("Creating box for device: %s", raw_box)
+            _LOGGER.debug("Creating box for device: %s", _redact_sensitive(raw_box))
             if self._device_state_processor is None:
                 self._device_state_processor = LGHorizonDeviceStateProcessor(
                     self.auth, self._channels, self._customer, self._profile_id
@@ -224,7 +224,8 @@ class LGHorizonApi:
                 )
             except (KeyError, TypeError):
                 _LOGGER.warning(
-                    "Skipping device without deviceId or hashedCPEId: %s", raw_box
+                    "Skipping device without deviceId or hashedCPEId: %s",
+                    _redact_sensitive(raw_box),
                 )
                 continue
             self._devices[device.device_id] = device

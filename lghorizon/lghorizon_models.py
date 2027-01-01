@@ -73,22 +73,29 @@ def warn_unknown_once(kind: str, value: Any) -> None:
     )
 
 
-def _redact_sensitive(data):
-    """Redact sensitive fields from data before logging."""
+_REDACTED = "***REDACTED***"
+_SENSITIVE_KEY_ENDINGS = ("token", "password", "pin", "pincode")
+
+
+def _is_sensitive_key(key: Any) -> bool:
+    """Return whether a JSON key names a secret, like claimsToken or adult_pin."""
+    normalized = str(key).replace("_", "").replace("-", "").lower()
+    return normalized.endswith(_SENSITIVE_KEY_ENDINGS)
+
+
+def _redact_sensitive(data: Any) -> Any:
+    """Return a copy of the JSON data without secrets, at any depth, for logging."""
+    if isinstance(data, list):
+        return [_redact_sensitive(item) for item in data]
     if not isinstance(data, dict):
         return data
-    redacted = dict(data)
-    for key in (
-        "accessToken",
-        "access_token",
-        "refreshToken",
-        "refresh_token",
-        "token",
-        "password",
-    ):
-        if key in redacted:
-            redacted[key] = "***REDACTED***"
-    return redacted
+    return {
+        key: _REDACTED
+        # Flags like "hasPin" and absent values are no secrets and help debugging.
+        if _is_sensitive_key(key) and value is not None and not isinstance(value, bool)
+        else _redact_sensitive(value)
+        for key, value in data.items()
+    }
 
 
 class LGHorizonRunningState(Enum):
@@ -871,11 +878,13 @@ class LGHorizonAuth:
         )
         web_response.raise_for_status()
         json_response = await web_response.json()
-        _LOGGER.debug(
-            "Response from %s:\n %s",
-            request_url,
-            json.dumps(_redact_sensitive(json_response), indent=2),
-        )
+        # Formatting a guide or channel list is expensive, so only when it is logged.
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug(
+                "Response from %s:\n %s",
+                request_url,
+                json.dumps(_redact_sensitive(json_response), indent=2),
+            )
         return json_response
 
     @backoff.on_exception(
