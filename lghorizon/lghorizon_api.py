@@ -344,6 +344,17 @@ class LGHorizonApi:
 
     async def _on_mqtt_message(self, mqtt_message: dict, mqtt_topic: str):
         """MQTT message callback."""
+        message_type = mqtt_message.get("type")
+        if isinstance(message_type, str) and message_type.endswith(".rsp"):
+            status = mqtt_message.get("status")
+            if isinstance(status, dict) and status.get("response") == "failed":
+                _LOGGER.warning(
+                    "The box refused %s: %s",
+                    message_type.removesuffix(".rsp"),
+                    status.get("error"),
+                )
+            return
+
         # Route capacity responses directly to the device
         if self._is_local_capacity_message(mqtt_message, mqtt_topic):
             device = self._devices.get(mqtt_message.get("source"))
