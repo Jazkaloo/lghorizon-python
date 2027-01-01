@@ -7,8 +7,9 @@ import urllib.parse
 from datetime import datetime as dt
 
 import time
+from time import monotonic
 
-from typing import cast, Dict, Optional
+from typing import Any, cast, Dict, Optional
 
 from .lghorizon_models import LGHorizonDeviceState, LGHorizonRunningState
 from .lghorizon_models import LGHorizonStatusMessage, LGHorizonUIStatusMessage
@@ -37,6 +38,11 @@ from .exceptions import LGHorizonApiError
 
 _LOGGER = logging.getLogger(__name__)
 
+# The box reports its state on every zap, pause and seek. Details are reused for
+# a while, and not forever because a live programme can run late.
+DETAILS_LIFETIME = 600
+MAX_CACHED_DETAILS = 32
+
 
 class LGHorizonDeviceStateProcessor:
     """Process incoming device state messages"""
@@ -52,6 +58,26 @@ class LGHorizonDeviceStateProcessor:
         self._channels = channels
         self._customer = customer
         self._profile_id = profile_id
+        self._details: Dict[str, tuple[float, Any]] = {}
+
+    async def _request_details(self, service_url: str, service_path: str) -> Any:
+        """Request details, reusing a recent answer.
+
+        Failures and empty answers are not kept.
+        """
+        url = f"{service_url}{service_path}"
+        now = monotonic()
+        cached = self._details.get(url)
+        if cached is not None and now - cached[0] < DETAILS_LIFETIME:
+            return cached[1]
+        result = await self._auth.request(service_url, service_path)
+        self._details.pop(url, None)
+        if not result:
+            return result
+        self._details[url] = (now, result)
+        if len(self._details) > MAX_CACHED_DETAILS:
+            del self._details[next(iter(self._details))]
+        return result
 
     async def process_state(
         self, device_state: LGHorizonDeviceState, status_message: LGHorizonStatusMessage
@@ -182,10 +208,7 @@ class LGHorizonDeviceStateProcessor:
         lang = self._customer.get_profile_lang(self._profile_id)
         service_path = f"/v2/replayEvent/{source.event_id}?returnLinearContent=true&language={lang}"
 
-        event_json = await self._auth.request(
-            service_url,
-            service_path,
-        )
+        event_json = await self._request_details(service_url, service_path)
         replay_event = LGHorizonReplayEvent(event_json)
         channel = self._get_channel(replay_event.channel_id)
 
@@ -230,10 +253,7 @@ class LGHorizonDeviceStateProcessor:
         lang = self._customer.get_profile_lang(self._profile_id)
         service_path = f"/v2/replayEvent/{source.event_id}?returnLinearContent=true&language={lang}"
 
-        event_json = await self._auth.request(
-            service_url,
-            service_path,
-        )
+        event_json = await self._request_details(service_url, service_path)
         replay_event = LGHorizonReplayEvent(event_json)
         channel = self._get_channel(replay_event.channel_id)
 
@@ -278,10 +298,7 @@ class LGHorizonDeviceStateProcessor:
         lang = self._customer.get_profile_lang(self._profile_id)
         service_path = f"/v2/replayEvent/{source.event_id}?returnLinearContent=true&language={lang}"
 
-        event_json = await self._auth.request(
-            service_url,
-            service_path,
-        )
+        event_json = await self._request_details(service_url, service_path)
         replay_event = LGHorizonReplayEvent(event_json)
         channel = self._get_channel(replay_event.channel_id)
 
@@ -317,10 +334,7 @@ class LGHorizonDeviceStateProcessor:
         lang = self._customer.get_profile_lang(self._profile_id)
         service_path = f"/v2/detailscreen/{source.title_id}?language={lang}&profileId={self._profile_id}&cityId={self._customer.city_id}"
 
-        vod_json = await self._auth.request(
-            service_url,
-            service_path,
-        )
+        vod_json = await self._request_details(service_url, service_path)
         vod = LGHorizonVOD(vod_json)
         device_state.id = vod.id
         if vod.vod_type == LGHorizonVODType.EPISODE:
@@ -353,10 +367,7 @@ class LGHorizonDeviceStateProcessor:
         service_url = service_config.get_service_url("recordingService")
         lang = self._customer.get_profile_lang(self._profile_id)
         service_path = f"/customers/{self._customer.customer_id}/details/single/{source.recording_id}?profileId={self._profile_id}&language={lang}"
-        recording_json = await self._auth.request(
-            service_url,
-            service_path,
-        )
+        recording_json = await self._request_details(service_url, service_path)
         recording = LGHorizonRecordingSingle(recording_json)
         device_state.id = recording.id
         device_state.channel_id = recording.channel_id
@@ -433,7 +444,9 @@ class LGHorizonDeviceStateProcessor:
 
             # Construct the full path with the URL-encoded JSON as a query parameter
             full_intents_path = f"{intents_path}?jsonBody={intents_body}"
-            intents_result = await self._auth.request(intents_url, full_intents_path)
+            intents_result = await self._request_details(
+                intents_url, full_intents_path
+            )
             if (
                 "intents" in intents_result[0]
                 and len(intents_result[0]["intents"]) > 0
