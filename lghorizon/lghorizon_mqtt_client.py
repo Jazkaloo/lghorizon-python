@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from collections import deque
 from typing import Any, Callable, Coroutine
 
 import paho.mqtt.client as mqtt
@@ -13,6 +14,7 @@ _logger = logging.getLogger(__name__)
 CONNECT_TIMEOUT = 10.0
 MAX_LOGGED_PAYLOAD = 1000
 MAX_RECONNECT_DELAY = 60
+_CHANNEL_SOURCE_TYPES = ("linear", "reviewbuffer", "replay")
 
 # CONNACK refusals caused by an expired or rejected token. Paho 1.x reports the
 # MQTT 3.1.1 return codes, paho 2.x the equivalent MQTT 5 reason codes.
@@ -25,6 +27,36 @@ def _payload_for_log(payload: bytes) -> str:
     if len(text) > MAX_LOGGED_PAYLOAD:
         return f"{text[:MAX_LOGGED_PAYLOAD]}... ({len(text)} characters)"
     return text
+
+
+def _parse_json(payload: bytes) -> Any:
+    """Return the decoded payload, or None when it is not valid JSON."""
+    try:
+        return json.loads(payload)
+    except ValueError:
+        return None
+
+
+def _ui_status_source(data: Any) -> str | None:
+    """Return the box that sent this message, or None when it is no UI status."""
+    if isinstance(data, dict) and data.get("type") == "CPE.uiStatus":
+        return data.get("source")
+    return None
+
+
+def _describes_a_channel(data: dict) -> bool:
+    """Return whether a UI status says on its own what is on TV.
+
+    An app overlay does not: the channel below it comes from the message before.
+    """
+    status = data.get("status")
+    player = status.get("playerState") if isinstance(status, dict) else None
+    return (
+        isinstance(player, dict)
+        and status.get("uiStatus") == "mainUI"
+        and str(player.get("sourceType")).lower() in _CHANNEL_SOURCE_TYPES
+        and bool(player.get("source"))
+    )
 
 
 def _reason_code_value(reason_code: Any) -> int:
@@ -65,6 +97,10 @@ class LGHorizonMqttClient:
         # FIFO queues
         self._message_queue: asyncio.Queue = asyncio.Queue()
         self._publish_queue: asyncio.Queue = asyncio.Queue()
+
+        # Received messages that the worker took from the queue but did not
+        # handle yet: topic, payload and decoded payload
+        self._pending_messages: deque[tuple[str, bytes, Any]] = deque()
 
         # Worker tasks
         self._message_worker_task: asyncio.Task | None = None
@@ -352,18 +388,47 @@ class LGHorizonMqttClient:
     # MESSAGE WORKER (FIFO)
     # -------------------------
 
+    def _is_outdated(self, data: Any) -> bool:
+        """Return whether a newer UI status of the same box is already waiting."""
+        source = _ui_status_source(data)
+        if source is None:
+            return False
+        for _, _, newer in self._pending_messages:
+            if not isinstance(newer, dict) or newer.get("source") != source:
+                continue
+            # Never skip across another kind of message, like a running state
+            if _ui_status_source(newer) is None:
+                return False
+            if _describes_a_channel(newer):
+                return True
+        return False
+
     async def _message_worker(self):
-        """Worker task to process incoming MQTT messages from the queue."""
+        """Worker task to process incoming MQTT messages from the queue.
+
+        Handling a UI status takes one or more requests. While zapping they would
+        pile up, so a UI status is skipped when a newer one is already waiting.
+        """
         while True:
-            topic, payload = await self._message_queue.get()
+            if not self._pending_messages:
+                topic, payload = await self._message_queue.get()
+                self._pending_messages.append((topic, payload, _parse_json(payload)))
+            while not self._message_queue.empty():
+                topic, payload = self._message_queue.get_nowait()
+                self._pending_messages.append((topic, payload, _parse_json(payload)))
+            topic, payload, data = self._pending_messages.popleft()
 
             try:
                 if _logger.isEnabledFor(logging.DEBUG):
                     _logger.debug(
                         "Received message on %s: %s", topic, _payload_for_log(payload)
                     )
-                json_payload = json.loads(payload)
-                await self._on_message_callback(json_payload, topic)
+                if self._is_outdated(data):
+                    _logger.debug("Skipping outdated UI status on %s", topic)
+                else:
+                    if data is None:
+                        data = json.loads(payload)  # raises for invalid JSON
+                    await self._on_message_callback(data, topic)
             except Exception:
                 _logger.exception("Error processing MQTT message")
 
