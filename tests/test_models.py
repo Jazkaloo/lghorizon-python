@@ -109,7 +109,7 @@ class TestLGHorizonRecordingState:
         assert LGHorizonRecordingState.UNKNOWN.value == "unknown"
 
     def test_all_members_count(self):
-        assert len(LGHorizonRecordingState) == 3
+        assert len(LGHorizonRecordingState) == 4
 
 
 class TestLGHorizonRecordingType:

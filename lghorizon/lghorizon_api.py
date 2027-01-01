@@ -22,6 +22,7 @@ from .lghorizon_models import LGHorizonStatusMessage, LGHorizonUIStatusMessage
 from .lghorizon_models import LGHorizonRunningState
 from .lghorizon_models import (
     LGHorizonRecordingList,
+    LGHorizonRecordingSingle,
     LGHorizonRecordingQuota,
     LGHorizonShowRecordingList,
     LGHorizonEpg,
@@ -450,6 +451,16 @@ class LGHorizonApi:
         )
         recordings = await self._recording_factory.create_episodes(episodes_json)
         return recordings
+
+    async def get_recording(self, recording_id: str) -> LGHorizonRecordingSingle:
+        """Retrieve the current details of one recording."""
+        service_url = self._service_config.get_service_url("recordingService")
+        lang = self._customer.get_profile_lang(self._profile_id)
+        recording_json = await self.auth.request(
+            service_url,
+            f"/customers/{self.auth.household_id}/details/single/{recording_id}?profileId={self._profile_id}&language={lang}",
+        )
+        return LGHorizonRecordingSingle(recording_json)
 
     async def get_recording_quota(self) -> LGHorizonRecordingQuota:
         """Refresh recording quota."""
