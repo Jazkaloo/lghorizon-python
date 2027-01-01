@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from typing import Any, Dict, cast, Callable, Optional
-from datetime import date as date_type
+from datetime import date as date_type, datetime, timezone
 
 from aiohttp import ClientResponseError
 
@@ -527,6 +527,33 @@ class LGHorizonApi:
             for ch_id, events in all_entries.items()
         ]
         return LGHorizonEpg(entries)
+
+    async def get_epg_segment(self, start: datetime) -> LGHorizonEpg:
+        """Retrieve one part of the guide.
+
+        Args:
+            start: The start of the part: 00, 06, 12 or 18 hours UTC.
+
+        Raises:
+            LGHorizonApiConnectionError: The part is not available.
+        """
+        start = start.astimezone(timezone.utc)
+        language = self._customer.get_profile_lang(self._profile_id)
+        result = await self.auth.request(
+            self._service_config.get_service_url("epgPackager-lite"),
+            f"/{self.auth.country_code[0:2]}/{language}/events/segments/{start:%Y%m%d%H}0000",
+        )
+        return LGHorizonEpg(
+            [LGHorizonEpgEntry(entry) for entry in result.get("entries", [])]
+        )
+
+    def get_replay_duration(self, channel: LGHorizonChannel) -> int:
+        """Return how many seconds back the customer can watch, 0 for no replay."""
+        return channel.replay_duration(self._entitlements.entitlement_ids)
+
+    def allows_start_over(self, channel: LGHorizonChannel) -> bool:
+        """Return whether the customer can start the current programme over."""
+        return channel.allows_start_over(self._entitlements.entitlement_ids)
 
     async def get_event_detail(self, event_id: str, language: str | None = None) -> LGHorizonEventDetail:
         """Retrieve detailed program information for a specific event.

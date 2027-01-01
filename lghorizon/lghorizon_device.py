@@ -420,6 +420,27 @@ class LGHorizonDevice:
             f"{self._auth.household_id}/{self.device_id}", json.dumps(payload)
         )
 
+    async def play_replay(self, event_id: str, position: int = 0) -> None:
+        """Play a programme that was on TV, from a position in milliseconds."""
+        payload = {
+            "id": make_id(8),
+            "type": "CPE.pushToTV",
+            "source": {
+                "clientId": self._mqtt_client.client_id,
+                "friendlyDeviceName": "Home Assistant",
+            },
+            "status": {
+                "sourceType": "replay",
+                "source": {"eventId": event_id},
+                "relativePosition": position,
+                "speed": 1,
+            },
+        }
+
+        await self._mqtt_client.publish_message(
+            f"{self._auth.household_id}/{self.device_id}", json.dumps(payload)
+        )
+
     async def play_recording(self, recording_id: str, position: int = 0) -> None:
         """Play a recording from a position in milliseconds."""
         payload = {

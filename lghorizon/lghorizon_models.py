@@ -988,6 +988,31 @@ class LGHorizonChannel:
         """Returns the replay post-padding."""
         return self.channel_json.get("replayPostPadding", 0)
 
+    def _replay_products(self, entitlement_ids: list[str]) -> list[dict]:
+        """Return the replay products of the channel that the customer has."""
+        return [
+            product
+            for product in self.channel_json.get("replayProducts") or []
+            if product.get("entitlementId") in entitlement_ids
+        ]
+
+    def replay_duration(self, entitlement_ids: list[str]) -> int:
+        """Return how many seconds a programme stays available, 0 for no replay."""
+        return max(
+            (
+                product.get("replayDuration") or 0
+                for product in self._replay_products(entitlement_ids)
+            ),
+            default=0,
+        )
+
+    def allows_start_over(self, entitlement_ids: list[str]) -> bool:
+        """Return whether the current programme can be started from the beginning."""
+        return any(
+            product.get("allowStartOver")
+            for product in self._replay_products(entitlement_ids)
+        )
+
     @property
     def is_radio(self) -> bool:
         """Returns if the channel is a radio channel."""
@@ -1789,6 +1814,12 @@ class LGHorizonEpgEvent:
     def title(self) -> str:
         """Return the event title."""
         return self._event_json.get("title", "")
+
+    @property
+    def episode_name(self) -> Optional[str]:
+        """Return the name of the episode, if the programme has one."""
+        # The guide uses the key seriesName for the name of the episode
+        return self._event_json.get("seriesName")
 
     @property
     def start_time(self) -> Optional[float]:
