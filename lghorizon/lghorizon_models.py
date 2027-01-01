@@ -1397,6 +1397,26 @@ class LGHorizonReplayEvent:
         return self._raw_json.get("episodeName", None)
 
     @property
+    def has_replay(self) -> bool:
+        """Return whether the broadcaster allows watching this later on the box."""
+        return self._event_json.get("hasReplayTV", True)
+
+    @property
+    def has_start_over(self) -> bool:
+        """Return whether this can be started from the beginning while it is on."""
+        return self._event_json.get("hasStartOver", True)
+
+    @property
+    def replay_available_from(self) -> Optional[float]:
+        """Return from when this can be watched, if that is limited."""
+        return self._event_json.get("replayAvailabilityStart")
+
+    @property
+    def replay_available_until(self) -> Optional[float]:
+        """Return until when this can be watched, if that is limited."""
+        return self._event_json.get("replayAvailabilityEnd")
+
+    @property
     def full_episode_title(self) -> Optional[str]:
         """Return the full episode title."""
 
