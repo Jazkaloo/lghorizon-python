@@ -12,6 +12,7 @@ from lghorizon.lghorizon_models import (
     LGHorizonChannel,
     LGHorizonCustomer,
     LGHorizonEntitlements,
+    LGHorizonEpgEvent,
     LGHorizonServicesConfig,
 )
 
@@ -120,3 +121,23 @@ async def test_refusal_of_the_box_is_logged(mock_auth, caplog, status, warnings)
     found = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
     assert len(found) == warnings
     assert all("The box refused CPE.pushToTV" in message for message in found)
+
+
+def test_replay_is_allowed_unless_the_guide_says_otherwise() -> None:
+    event = LGHorizonEpgEvent({"id": "event-1"}, "channel-1")
+    assert event.has_replay and event.has_start_over
+    assert event.replay_available_from is None
+    assert event.replay_available_until is None
+
+    event = LGHorizonEpgEvent(
+        {
+            "id": "event-1",
+            "hasReplayTV": False,
+            "hasStartOver": False,
+            "replayAvailabilityStart": 10,
+            "replayAvailabilityEnd": 20,
+        },
+        "channel-1",
+    )
+    assert not event.has_replay and not event.has_start_over
+    assert (event.replay_available_from, event.replay_available_until) == (10, 20)
