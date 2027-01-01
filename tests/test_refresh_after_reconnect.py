@@ -40,6 +40,7 @@ def api(mock_auth, mqtt_client, sample_customer_json):
 
 
 async def test_state_is_requested_after_subscribing_again(api, mqtt_client) -> None:
+    await api._on_mqtt_connected()
     await api._devices["device-1"].set_callback(AsyncMock())
     mqtt_client.events.clear()
 
@@ -54,5 +55,16 @@ async def test_nothing_is_requested_for_a_device_that_is_not_in_use(
     api, mqtt_client
 ) -> None:
     await api._on_mqtt_connected()
+    await api._on_mqtt_connected()
 
     mqtt_client.publish_message.assert_not_awaited()
+
+
+async def test_the_first_connection_does_not_request_the_state_twice(
+    api, mqtt_client
+) -> None:
+    """The connection can be confirmed after the device already asked for it."""
+    await api._devices["device-1"].set_callback(AsyncMock())
+    await api._on_mqtt_connected()
+
+    assert mqtt_client.events.count("CPE.getUiStatus") == 1
