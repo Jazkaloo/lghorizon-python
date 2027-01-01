@@ -220,7 +220,7 @@ class LGHorizonDevice:
 
     async def update_local_recording_capacity(self, payload) -> None:
         """Updates the local recording capacity from a CPE.capacity response."""
-        if "CPE.capacity" not in payload or "used" not in payload:
+        if payload.get("used") is None:
             return
         self.local_recording_capacity = payload["used"]
 

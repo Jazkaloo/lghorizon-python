@@ -326,15 +326,28 @@ class LGHorizonApi:
         for device in self._devices.values():
             await device.refresh()
 
+    @staticmethod
+    def _is_local_capacity_message(message: dict, topic: str) -> bool:
+        """Return whether the message holds the used space of a local disk."""
+        if topic.endswith("/networkRecordings/capacity"):
+            return False
+        return (
+            topic.endswith("/localRecordings/capacity")
+            or message.get("type") == "CPE.capacity"
+            or "CPE.capacity" in message
+        )
+
     async def _on_mqtt_message(self, mqtt_message: dict, mqtt_topic: str):
         """MQTT message callback."""
         # Route capacity responses directly to the device
-        if mqtt_message.get("type") == "CPE.capacity":
-            source = mqtt_message.get("source")
-            if source:
-                device = self._devices.get(source, None)
-                if device:
-                    await device.update_local_recording_capacity(mqtt_message)
+        if self._is_local_capacity_message(mqtt_message, mqtt_topic):
+            device = self._devices.get(mqtt_message.get("source"))
+            if device is None:
+                # Topic: <household>/<device>/localRecordings/capacity
+                levels = mqtt_topic.split("/")
+                device = self._devices.get(levels[1]) if len(levels) > 1 else None
+            if device:
+                await device.update_local_recording_capacity(mqtt_message)
             return
 
         message = await self._message_factory.create_message(mqtt_topic, mqtt_message)
