@@ -412,8 +412,13 @@ class LGHorizonDevice:
             f"{self._auth.household_id}/{self.device_id}", json.dumps(payload)
         )
 
-    async def play_replay(self, event_id: str, position: int = 0) -> None:
-        """Play a programme that was on TV, from a position in milliseconds."""
+    async def play_replay(
+        self, event_id: str, channel_id: str, position: int = 0
+    ) -> None:
+        """Play a programme that was on TV, from a position in milliseconds.
+
+        The box refuses an event without its channel.
+        """
         payload = {
             "id": make_id(8),
             "type": "CPE.pushToTV",
@@ -423,9 +428,8 @@ class LGHorizonDevice:
             },
             "status": {
                 "sourceType": "replay",
-                "source": {"eventId": event_id},
+                "source": {"eventId": event_id, "channelId": channel_id},
                 "relativePosition": position,
-                "speed": 1,
             },
         }
 

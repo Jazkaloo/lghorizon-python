@@ -88,7 +88,7 @@ async def test_play_replay(mock_auth, sample_customer_json, args, position) -> N
         {},
     )
 
-    await device.play_replay("event-1", *args)
+    await device.play_replay("event-1", "channel-1", *args)
 
     topic, payload = mqtt_client.publish_message.await_args.args
     assert topic == "household-123/device-1"
@@ -96,7 +96,27 @@ async def test_play_replay(mock_auth, sample_customer_json, args, position) -> N
     assert message["type"] == "CPE.pushToTV"
     assert message["status"] == {
         "sourceType": "replay",
-        "source": {"eventId": "event-1"},
+        "source": {"eventId": "event-1", "channelId": "channel-1"},
         "relativePosition": position,
-        "speed": 1,
     }
+
+
+@pytest.mark.parametrize(
+    ("status", "warnings"),
+    [
+        ({"response": "failed", "error": {}}, 1),
+        ({"response": "success"}, 0),
+        (None, 0),
+    ],
+)
+async def test_refusal_of_the_box_is_logged(mock_auth, caplog, status, warnings) -> None:
+    api = LGHorizonApi(mock_auth, "profile-1")
+
+    await api._on_mqtt_message(
+        {"type": "CPE.pushToTV.rsp", "source": "device-1", "status": status},
+        "household-123/client-1",
+    )
+
+    found = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(found) == warnings
+    assert all("The box refused CPE.pushToTV" in message for message in found)
