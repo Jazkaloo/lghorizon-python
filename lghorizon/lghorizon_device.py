@@ -412,8 +412,8 @@ class LGHorizonDevice:
             f"{self._auth.household_id}/{self.device_id}", json.dumps(payload)
         )
 
-    async def play_recording(self, recording_id):
-        """Play recording."""
+    async def play_recording(self, recording_id: str, position: int = 0) -> None:
+        """Play a recording from a position in milliseconds."""
         payload = {
             "id": make_id(8),
             "type": "CPE.pushToTV",
@@ -424,7 +424,7 @@ class LGHorizonDevice:
             "status": {
                 "sourceType": "nDVR",
                 "source": {"recordingId": recording_id},
-                "relativePosition": 0,
+                "relativePosition": position,
             },
         }
 

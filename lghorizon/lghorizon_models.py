@@ -123,6 +123,7 @@ class LGHorizonRecordingState(Enum):
 
     RECORDED = "recorded"
     ONGOING = "ongoing"
+    PLANNED = "planned"
     UNKNOWN = "unknown"
 
 
@@ -1582,6 +1583,21 @@ class LGHorizonRecordingSingle(LGHorizonRecording):
     def channel_id(self) -> Optional[str]:
         """Return the channel ID of the recording."""
         return self._recording_payload.get("channelId", None)
+
+    @property
+    def view_state(self) -> Optional[str]:
+        """Return notWatched, partiallyWatched or alreadyWatched."""
+        return self._recording_payload.get("viewState")
+
+    @property
+    def bookmark(self) -> Optional[int]:
+        """Return the position in seconds where watching stopped."""
+        return self._recording_payload.get("bookmark")
+
+    @property
+    def expiration_date(self) -> Optional[str]:
+        """Return when the recording is deleted, as ISO-8601 string."""
+        return self._recording_payload.get("expirationDate")
 
     @property
     def duration(self) -> Optional[int]:
